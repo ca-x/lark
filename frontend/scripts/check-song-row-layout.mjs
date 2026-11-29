@@ -30,7 +30,8 @@ const songs = ["Fallen Angel", "天亮以后说分手", "一首包含中文与 L
 }));
 const page = items => ({ items, total: items.length, page: 1, offset: 0, limit: 100 });
 const server = createServer(async (req, res) => {
-  const pathname = new URL(req.url, "http://localhost").pathname;
+  const url = new URL(req.url, "http://localhost");
+  const pathname = url.pathname;
   if (pathname.startsWith("/api/")) {
     if (pathname.endsWith("/cover")) { res.writeHead(404).end(); return; }
     const favoriteMatch = pathname.match(/^\/api\/songs\/(\d+)\/favorite$/);
@@ -41,6 +42,8 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(song));
       return;
     }
+    const search = (url.searchParams.get("q") || "").toLowerCase();
+    const results = songs.filter(song => song.title.toLowerCase().includes(search));
     const responses = {
       "/api/auth/status": { initialized: true, user: { id: 1, username: "layout-fixture", nickname: "布局验证", role: "admin", avatar_data_url: "" } },
       "/api/settings": { language: "zh-CN", theme },
@@ -50,8 +53,8 @@ const server = createServer(async (req, res) => {
       "/api/playback/queue": { song_ids: [], current_id: 0 },
       "/api/library/stats": { songs: songs.length, albums: 1, artists: 1, playlists: 0 },
       "/api/library/review-summary": { incomplete_songs: 0 },
-      "/api/songs/page": page(songs),
-      "/api/songs": songs,
+      "/api/songs/page": page(results),
+      "/api/songs": results,
       "/api/albums/page": page([]),
       "/api/artists/page": page([]),
       "/api/playlists/page": page([]),
@@ -125,7 +128,7 @@ try {
         assert.ok(Math.abs(row.playY - row.rowY) <= 1, `${theme} ${width}px: play button is not vertically centered`);
         assert.ok(row.playInActions && row.playAfterDuration, `${theme} ${width}px: play button must be in the final actions column`);
         assert.ok(row.actionsFit && row.rowFits, `${theme} ${width}px: row actions or columns overflow`);
-        if (row.tableWidth >= 1100) assert.ok(row.primaryVisible && !row.moreVisible, `${theme} ${width}px: all actions fit, so the more button must be hidden`);
+        if (row.tableWidth >= 1100) assert.ok(row.primaryVisible && row.moreVisible, `${theme} ${width}px: wide rows keep metadata editing available alongside inline actions`);
         else assert.ok(!row.primaryVisible && row.moreVisible, `${theme} ${width}px: compact rows need the more button`);
       }
       if (theme === checkedThemes[0] && width === 1920) {
@@ -205,6 +208,105 @@ try {
     await browser("wait", "--fn", "document.querySelectorAll('.song-row').length === 3");
     console.log(`PASS ${theme}: swapped desktop sidebar/About logo sizes, unchanged mobile About logo, retained headings and aligned song controls at ${checkedWidths.join("/")}px`);
   }
+  await browser("set", "viewport", "1000", "540");
+  const more = ".song-row:last-child .song-row-actions-more button";
+  await browser("focus", more);
+  await browser("press", "ArrowDown");
+  await browser("wait", "--fn", "document.activeElement?.matches('.song-row-more-menu [role=menuitem]:first-child')");
+  const { result: popupFits } = await browser("eval", `(() => {
+    const bounds = document.querySelector('.library-menu-popup').getBoundingClientRect();
+    const anchor = document.querySelector('${more}').getBoundingClientRect();
+    return bounds.top >= 0 && bounds.bottom <= anchor.top && bounds.right <= innerWidth;
+  })()`);
+  assert.ok(popupFits, "bottom rows must open the menu above the trigger");
+  await browser("press", "End");
+  await browser("wait", "--fn", "document.activeElement.matches('.song-row-more-menu button:last-child')");
+  await browser("press", "Escape");
+  await browser("wait", "--fn", `!document.querySelector('.song-row-more-menu') && document.activeElement.matches('${more}')`);
+  await browser("eval", "document.querySelector('.main').scrollTo({top:0, behavior:'instant'})");
+  await browser("click", ".library-sort-trigger");
+  await browser("click", ".topbar .search input");
+  await browser("wait", "--fn", "!document.querySelector('.library-sort-menu')");
+  for (const [width, height] of [[320,568], [390,844], [844,390]]) {
+    await browser("set", "viewport", String(width), String(height));
+    await browser("eval", "document.querySelector('.library-sort-trigger').scrollIntoView({block:'center', behavior:'instant'})");
+    await browser("click", ".library-sort-trigger");
+    await browser("wait", "--fn", "document.querySelector('.library-menu-sheet')?.matches(':modal')");
+    const { result: lastOptionReachable } = await browser("eval", `(() => {
+      const last = document.querySelector('.library-sort-menu button:last-child');
+      last.scrollIntoView({block:'nearest'});
+      const r = last.getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight + 1 &&
+        last.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })()`);
+    assert.ok(lastOptionReachable, `${width}×${height}: the last sort option must receive input above the player`);
+    await browser("click", ".library-menu-heading button");
+    await browser("wait", "--fn", "document.activeElement.matches('.library-sort-trigger')");
+  }
+  for (const [width, height, textScale, buttonScale] of [[320,568,1.6,1], [375,812,1,1.6], [844,320,1.6,1.6]]) {
+    await browser("set", "viewport", String(width), String(height));
+    await browser("eval", `(() => {
+      const css = document.documentElement.style;
+      css.setProperty('--interface-text-scale', '${textScale}');
+      css.setProperty('--interface-button-scale', '${buttonScale}');
+      css.setProperty('--interface-button-relative-scale', '${buttonScale / textScale}');
+      css.setProperty('--interface-text-in-button-scale', '${textScale / buttonScale}');
+      document.querySelector('.library-sort-trigger').scrollIntoView({block:'center', behavior:'instant'});
+    })()`);
+    const { result: scaledRow } = await browser("eval", `(() => {
+      const row = document.querySelector('.song-row');
+      const cover = row.querySelector('.song-row-mobile-cover').getBoundingClientRect();
+      const copy = row.querySelector('.song-row-copy').getBoundingClientRect();
+      const actions = row.querySelector('.song-row-actions').getBoundingClientRect();
+      return { coverRight:cover.right, titleLeft:copy.left, titleWidth:copy.width, titleRight:copy.right, actionsLeft:actions.left, actionsRight:actions.right, width:innerWidth };
+    })()`);
+    assert.ok(scaledRow.coverRight <= scaledRow.titleLeft && scaledRow.titleWidth >= 44 && scaledRow.titleRight <= scaledRow.actionsLeft && scaledRow.actionsRight <= scaledRow.width, `${width}×${height}: scaled controls must fit: ${JSON.stringify(scaledRow)}`);
+    await browser("click", ".library-sort-trigger");
+    await browser("press", "End");
+    await browser("press", "Enter");
+    await browser("wait", ".song-row");
+    await browser("click", ".library-sort-trigger");
+    const { result: selectedVisible } = await browser("eval", `(() => {
+      const option = document.activeElement, r = option.getBoundingClientRect();
+      const close = document.querySelector('.library-menu-heading button').getBoundingClientRect();
+      return close.width >= 44 && close.height >= 44 && option.getAttribute('aria-checked') === 'true' &&
+        option.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })()`);
+    assert.ok(selectedVisible, `${width}×${height}: the selected sort and close control must be reachable at the chosen scale`);
+    await browser("press", "Escape");
+  }
+  await browser("eval", `['text-scale','button-scale','button-relative-scale','text-in-button-scale'].forEach(key => document.documentElement.style.removeProperty('--interface-' + key))`);
+  console.log("PASS library menu placement, keyboard focus and touch sheet hit targets");
+
+  await browser("set", "viewport", "1280", "800");
+  const searchBox = ".topbar .search input";
+  await browser("eval", `(() => {
+    const fetchPage = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const url = new URL(args[0], location.href);
+      const response = await fetchPage(...args);
+      if (url.pathname === '/api/songs/page' && url.searchParams.get('q') === 'Fallen') {
+        await new Promise(resolve => { window.releaseSongPage = resolve; });
+      }
+      return response;
+    };
+  })()`);
+  await browser("fill", searchBox, "Fallen");
+  await browser("wait", "--fn", "!!document.querySelector('.song-search-options [role=option]')");
+  await browser("press", "Enter");
+  await browser("wait", "--fn", "typeof window.releaseSongPage === 'function'");
+  await browser("fill", searchBox, "天亮");
+  await browser("press", "Enter");
+  await browser("wait", "--fn", "document.querySelector('.song-title-play strong')?.textContent === '天亮以后说分手'");
+  await browser("eval", `(async () => {
+    window.releaseSongPage();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  })()`);
+  const { result: latestSearch } = await browser("eval", `[document.querySelector('${searchBox}').value, document.querySelector('.song-title-play strong').textContent]`);
+  assert.deepEqual(latestSearch, ["天亮", "天亮以后说分手"], "a late result must preserve the latest submitted phrase and its songs");
+  await browser("click", ".topbar .search-clear-button");
+  await browser("wait", "--fn", "document.querySelectorAll('.song-row').length === 3");
+  console.log("PASS submitted search phrases and out-of-order library responses");
   await browser("set", "viewport", "1440", "600");
   const { result: shortSidebar } = await browser("eval", `(() => {
     const sidebar = document.querySelector('.desktop-sidebar');
@@ -228,10 +330,10 @@ try {
     const favorite = actions.querySelector('button[aria-pressed]');
     const more = actions.querySelector('.song-row-actions-more button');
     const rect = element => element.getBoundingClientRect();
-    return { coverVisible:getComputedStyle(cover).display !== 'none', playVisible:getComputedStyle(play).display !== 'none', favoriteHidden:getComputedStyle(favorite).display === 'none', moreVisible:getComputedStyle(more).display !== 'none', inOrder:rect(cover).right < rect(copy).left && rect(copy).right < rect(actions).left, withinRow:rect(actions).right <= rect(row).right + 1 };
+    return { coverVisible:getComputedStyle(cover).display !== 'none', playVisible:getComputedStyle(play).display !== 'none', favoriteHidden:getComputedStyle(favorite).display === 'none', moreVisible:getComputedStyle(more).display !== 'none', inOrder:rect(cover).right < rect(copy).left && rect(copy).right < rect(actions).left, tableWidth:row.parentElement.clientWidth, withinRow:rect(actions).right <= rect(row).right + 1 };
   })`);
   assert.equal(mobileRows.length, songs.length, "mobile: real song rows must render");
-  for (const row of mobileRows) assert.ok(row.coverVisible && row.playVisible && row.favoriteHidden && row.moreVisible && row.inOrder && row.withinRow, "mobile: cover, title, play and more must fit with controls on the right");
+  for (const row of mobileRows) assert.ok(row.coverVisible && row.playVisible && row.favoriteHidden && row.moreVisible && row.inOrder && row.withinRow, `mobile: cover, title and actions must fit with controls on the right: ${JSON.stringify(row)}`);
   if (process.env.LARK_SONG_LAYOUT_SCREENSHOT) await browser("screenshot", process.env.LARK_SONG_LAYOUT_SCREENSHOT);
   await browser("click", ".song-row .song-row-actions-more button");
   await browser("wait", "--fn", "!!document.querySelector('.song-row-more-menu > button[role=menuitem]')");

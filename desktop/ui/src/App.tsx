@@ -1112,22 +1112,14 @@ export function App() {
                       ? "♫"
                       : offset + index + 1}
                   </span>
-                  <div className="song-name">
-                    <Cover
-                      kind="song-cover"
-                      id={song.id}
-                      version={song.cover_version}
-                    />
-                    <div>
-                      <button
-                        onClick={() => playSong(song, list)}
-                        title={song.title}
-                      >
-                        {song.title}
-                      </button>
+                  <button type="button" className="song-name" onClick={() => playSong(song, list)}
+                    title={song.title} aria-label={`${t("play")} ${song.title}`}>
+                    <Cover kind="song-cover" id={song.id} version={song.cover_version} />
+                    <span className="song-name-copy">
+                      <strong>{song.title}</strong>
                       <small>{song.artist}</small>
-                    </div>
-                  </div>
+                    </span>
+                  </button>
                   <button
                     className="song-album-link"
                     disabled={!song.album_id}
@@ -1155,6 +1147,7 @@ export function App() {
                     </button>
                     <button
                       title={song.favorite ? t("unfavorite") : t("favorite")}
+                      aria-pressed={song.favorite}
                       aria-label={
                         song.favorite ? t("unfavorite") : t("favorite")
                       }

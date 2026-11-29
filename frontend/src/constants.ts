@@ -1,6 +1,7 @@
 import type { Theme } from "./types";
 import type { ThemeLabel, ThemeMode, PageSizing, LibraryTab } from "./types/app";
 
+export const MOBILE_VIEWPORT_QUERY = "(max-width: 720px), (max-width: 960px) and (max-height: 500px) and (orientation: landscape)";
 export const ADAPTIVE_STREAM_QUALITY = 128;
 export const AUTO_DOWNGRADE_STALL_MS = 1200;
 export const RADIO_STATION_LIMIT = 30;

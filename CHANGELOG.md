@@ -5,6 +5,24 @@
 
 ---
 
+## 0.18.22 / Desktop 0.2.2 · 曲库搜索与歌曲操作
+
+2026-11-29
+
+- 搜索框按回车会搜索输入的词，按方向键可以改选某一首歌。连续搜索、更换排序或筛选时，列表跟随最后一次操作。
+- 桌面网页会在歌曲旁边有空间的一侧打开菜单。方向键可选择操作，Esc 关闭后焦点回到原按钮。宽屏下也能从「更多」编辑歌曲信息。
+- 手机上可以点封面播放。排序和歌曲菜单会盖在播放器上方，横屏时仍可滚动到最后一项。
+- 独立桌面端可以点封面或歌名播放，窗口缩到 900 像素宽也能调音量。
+
+### English
+
+- Enter searches for the phrase you typed. Use the arrow keys to choose a suggestion. When searches, sorts or filters overlap, the list follows your latest choice.
+- Desktop web menus open on the side of the track with room. Use the arrow keys to move and Escape to return to the trigger. Metadata editing is also available from More in wide layouts.
+- On phones, tap a cover to play. Sort and track menus sit above the player, with every action reachable in landscape.
+- Desktop 0.2.2 plays a track from its cover or title and keeps the volume slider available at the minimum window width of 900 pixels.
+
+---
+
 ## 0.18.21 / Desktop 0.2.1 · 插件融入曲库与浏览性能优化
 
 2026-11-21

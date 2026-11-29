@@ -103,17 +103,16 @@
   .app-shell .song-row-actions-more { display:inline-flex; }
   .app-shell .song-row-actions svg { width:18px; height:18px; }
   .app-shell .song-row-more-menu { max-height:min(520px,75dvh); overflow-y:auto; overscroll-behavior:contain; background:var(--panel); border-radius:12px; }
-  .app-shell .song-row-more-menu { box-shadow:var(--floating-shadow); }
   .app-shell .song-row-more-menu button { min-height:38px; }
   .app-shell .song-row-more-menu button:focus-visible { outline-offset:-3px; }
   .song-row .song-metadata-issues { font-size:10px; line-height:14px; min-height:0; }
 
   @container song-table (min-width:1100px) {
     .app-shell .song-table-header, .app-shell .song-row {
-      --desktop-song-columns:36px minmax(220px,1.55fr) minmax(180px,1fr) 176px 64px calc(216px * var(--interface-button-relative-scale));
+      --desktop-song-columns:36px minmax(140px,1.55fr) minmax(110px,1fr) 176px 64px calc(248px * var(--interface-button-relative-scale));
     }
     .app-shell .song-row-actions-primary { display:inline-flex; opacity:1; pointer-events:auto; }
-    .app-shell .song-row-actions-more { display:none; }
+    .app-shell .song-row-actions-more:not([data-extra]) { display:none; }
   }
 
   .app-shell .library-actions { align-items:center; gap:18px; flex-wrap:wrap; margin-bottom:16px; }

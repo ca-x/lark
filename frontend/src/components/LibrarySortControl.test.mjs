@@ -7,9 +7,8 @@ test("library sort control exposes stable accessible choices", () => {
   for (const value of ["added_desc", "added_asc", "filename_asc", "filename_desc"]) {
     assert.match(source, new RegExp(value));
   }
-  assert.match(source, /role="menu"/);
+  assert.match(source, /<LibraryMenu/);
   assert.match(source, /role="menuitemradio"/);
   assert.match(source, /aria-checked/);
-  assert.match(source, /library-sort-sheet/);
-  assert.match(source, /Escape/);
+  assert.match(source, /aria-haspopup="menu"/);
 });

@@ -3,7 +3,7 @@ import { registerAudioAnalysis } from "./services/audioAnalysis";
 import { MobileThemePicker } from "./components/mobile/MobileThemePicker";
 import ToasterBoundary from "./components/toaster/ToasterBoundary";
 import type { CSSProperties, ChangeEvent, ReactNode, UIEvent } from "react";
-import { createPortal, flushSync } from "react-dom";
+import { flushSync } from "react-dom";
 import { Fragment, Suspense, lazy, memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Calendar from "react-calendar";
 import "react-calendar/dist/Calendar.css";
@@ -195,6 +195,7 @@ import {
 import { queueBoundaryAction } from "./features/playback/playMode";
 import { DEFAULT_INTERFACE_SCALE, INTERFACE_SCALE_MAX, INTERFACE_SCALE_MIN, INTERFACE_SCALE_STEP, changeInterfaceScale, isDefaultInterfaceScale, linkInterfaceScale, readInterfaceScale, saveInterfaceScale, type InterfaceScale } from "./features/interfaceScale";
 import type { SongloftHostCall, SongloftPlayerState } from "./components/PluginHost";
+import { LibraryMenu } from "./components/LibraryMenu";
 import { LibrarySortControl } from "./components/LibrarySortControl";
 import { CardGrid } from "./components/CardGrid";
 import { LazyCoverImage } from "./components/LazyCoverImage";
@@ -215,7 +216,7 @@ import { MOBILE_PLAYBACK_VIEWS } from "./types/app";
 import {
   themes,
   AUTO_DOWNGRADE_STALL_MS, RADIO_STATION_LIMIT, HOME_RECENT_LIMIT, PLAYBACK_HISTORY_LIMIT,
-  DEFAULT_LIBRARY_PAGE_SIZE, DEFAULT_GRID_PAGE_SIZE,
+  MOBILE_VIEWPORT_QUERY, DEFAULT_LIBRARY_PAGE_SIZE, DEFAULT_GRID_PAGE_SIZE,
   MAX_GRID_PAGE_SIZE, STARTUP_FOLDER_LIMIT, MAX_PLAYBACK_QUEUE_SIZE, RESUME_SOURCE_QUEUE_LIMIT,
   FAVORITES_FETCH_LIMIT, COLLECTION_DETAIL_SONG_LIMIT, OFFLINE_STATUS_POLL_MS, OFFLINE_STATUS_MAX_POLLS,
   SONG_ROW_HEIGHT, VIRTUAL_TABLE_THRESHOLD, VIRTUAL_OVERSCAN, COLLECTION_LOAD_TIMEOUT_MS,
@@ -290,6 +291,9 @@ const TERMINAL_SHELL_THEME_KEY = "lark.shell-theme";
 
 type SleepTimerMode = "off" | "time" | "songs" | "album";
 type InterfaceMode = "standard" | "shell";
+type SongBrowseQuery = { search: string; page: number; limit: number; sort: SongSort; review: SongReview };
+const initialSongQuery: SongBrowseQuery = { search: "", page: 1, limit: DEFAULT_LIBRARY_PAGE_SIZE, sort: "added_desc", review: "" };
+
 type AlbumBrowseQuery = {
   page: number;
   limit: number;
@@ -899,7 +903,7 @@ function SongSearchBox({
   const [suggestions, setSuggestions] = useState<Song[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const [composing, setComposing] = useState(false);
   const trimmedDraft = draft.trim();
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -908,7 +912,7 @@ function SongSearchBox({
     setDraft(value);
     setSuggestions([]);
     setOpen(false);
-    setActiveIndex(0);
+    setActiveIndex(-1);
   }, [value]);
 
   useEffect(() => {
@@ -924,7 +928,7 @@ function SongSearchBox({
         .then((items) => {
           if (!alive) return;
           setSuggestions(items);
-          setActiveIndex(0);
+          setActiveIndex(-1);
         })
         .catch(() => {
           if (alive) setSuggestions([]);
@@ -959,7 +963,9 @@ function SongSearchBox({
   }
 
   return (
-    <div className="song-search-combobox">
+    <div className="song-search-combobox" onBlur={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }}>
       <label className="search">
         <MagnifyingGlass />
         <input
@@ -979,6 +985,8 @@ function SongSearchBox({
           }}
           onChange={(event) => {
             setDraft(event.target.value);
+            setActiveIndex(-1);
+            setSuggestions([]);
             setOpen(true);
           }}
           onCompositionStart={() => setComposing(true)}
@@ -993,15 +1001,17 @@ function SongSearchBox({
             if (event.key === "ArrowDown") {
               event.preventDefault();
               setOpen(true);
-              setActiveIndex((index) => Math.min(index + 1, Math.max(0, suggestions.length - 1)));
+              setActiveIndex((index) => Math.min(index + 1, suggestions.length - 1));
             } else if (event.key === "ArrowUp") {
               event.preventDefault();
-              setActiveIndex((index) => Math.max(0, index - 1));
+              setOpen(true);
+              setActiveIndex((index) => index < 0 ? suggestions.length - 1 : Math.max(0, index - 1));
             } else if (event.key === "Enter") {
               event.preventDefault();
-              if (open && suggestions[activeIndex]) selectSuggestion(suggestions[activeIndex]);
+              if (open && !loading && suggestions[activeIndex]) selectSuggestion(suggestions[activeIndex]);
               else commit();
             } else if (event.key === "Escape") {
+              setActiveIndex(-1);
               setOpen(false);
             }
           }}
@@ -1031,7 +1041,7 @@ function SongSearchBox({
                 className={index === activeIndex ? "active" : ""}
                 role="option"
                 aria-selected={index === activeIndex}
-                onMouseEnter={() => setActiveIndex(index)}
+                tabIndex={-1}
                 onClick={() => selectSuggestion(song)}
               >
                 <strong>{song.title}</strong>
@@ -1146,7 +1156,10 @@ export default function App() {
   const gridPageSizeRef = useRef(DEFAULT_GRID_PAGE_SIZE);
   const [message, setMessage] = useState("");
   const [librarySongPage, setLibrarySongPage] = useState<SongPage | null>(null);
-  const [libraryPage, setLibraryPage] = useState(1);
+  const songBrowseCommitted = useRef<SongBrowseQuery>(initialSongQuery);
+  const songBrowseIntent = useRef(songBrowseCommitted.current);
+  const songPageRequestId = useRef(0);
+  const lastAppliedSongPage = useRef(0);
   const [libraryPageLoading, setLibraryPageLoading] = useState(false);
   const [librarySort, setLibrarySort] = useState<SongSort>("added_desc");
   const [libraryReview, setLibraryReview] = useState<SongReview>("");
@@ -1232,9 +1245,7 @@ export default function App() {
   const [bufferedEnd, setBufferedEnd] = useState(0);
   const [buffering, setBuffering] = useState(false);
   const [radioDownloadKbps, setRadioDownloadKbps] = useState(0);
-  const mobileViewport = useMediaQuery(
-    "(max-width: 720px), (max-width: 960px) and (max-height: 500px) and (orientation: landscape)",
-  );
+  const mobileViewport = useMediaQuery(MOBILE_VIEWPORT_QUERY);
   useScrollRestore(mainRef, view, mobileViewport);
   useKeyboardAware(mobileViewport);
   const [volume, setVolume] = useState(0.85);
@@ -2214,9 +2225,20 @@ export default function App() {
     container.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
   }, [activeLyric, lyricsFullScreen]);
 
+  function resetSongBrowse() {
+    const initial = { ...initialSongQuery, limit: libraryPageSize };
+    songBrowseIntent.current = initial;
+    songBrowseCommitted.current = initial;
+    setLibraryPageLoading(false);
+    setQuery(initial.search);
+    setLibrarySort(initial.sort);
+    setLibraryReview(initial.review);
+  }
+
   function activateOfflineSession(index = readOfflineSongIndex()) {
     const cachedSongs = uniqueSongs(offlineSongEntries(index).map((entry) => entry.song), MAX_PLAYBACK_QUEUE_SIZE);
     if (!cachedSongs.length) return false;
+    resetSongBrowse();
     setExpectedSessionUserId(0);
     shellAlbumPageRequestRef.current += 1;
     setPlaybackSessionSource(null);
@@ -2248,7 +2270,6 @@ export default function App() {
     setQueue(cachedSongs);
     setCurrent((old) => old ?? cachedSongs[0] ?? null);
     rememberLibraryTab("offline");
-    setQuery("");
     setView("library");
     return true;
   }
@@ -2290,7 +2311,6 @@ export default function App() {
   function openOfflineCacheManager() {
     rememberLibraryTab("offline");
     setQuery("");
-    setLibraryPage(1);
     setView("library");
   }
 
@@ -2482,6 +2502,7 @@ export default function App() {
     shellAlbumPageRequestRef.current += 1;
     favoriteSessionRef.current += 1;
     refreshGenerationRef.current += 1;
+    resetSongBrowse();
     invalidateCollectionRequest();
     albumPageRequestRef.current += 1;
     albumPageInFlightRef.current = null;
@@ -2524,6 +2545,7 @@ export default function App() {
     shellAlbumPageRequestRef.current += 1;
     favoriteSessionRef.current += 1;
     refreshGenerationRef.current += 1;
+    resetSongBrowse();
     invalidateCollectionRequest();
     albumPageRequestRef.current += 1;
     albumPageInFlightRef.current = null;
@@ -2540,6 +2562,7 @@ export default function App() {
     userPreferencesReadyRef.current = false;
     lastSavedUserPreferencesRef.current = null;
     setQueueSyncReady(false);
+    setLibrarySongPage(null);
     setSongs([]);
     setHistoryEntries([]);
     setFavoriteSongs([]);
@@ -2729,6 +2752,8 @@ export default function App() {
 
     const gen = ++refreshGenerationRef.current;
     const isStale = () => refreshGenerationRef.current !== gen;
+    const songQuery = songBrowseIntent.current;
+    const songRequestId = ++songPageRequestId.current;
     const albumPageRequestID = albumPageRequestRef.current;
     const artistPageRequestID = artistPageRequestRef.current;
     const albumBrowseSnapshot = { ...albumBrowseIntentRef.current };
@@ -2736,7 +2761,7 @@ export default function App() {
 
     // Layer 1: critical data needed for first render - block on these.
     const [songPageItem, dailyItems, libraryStatsItem, playbackQueueItem] = await Promise.all([
-      api.songsPage(query, libraryPage, libraryPageSize, false, { sort: librarySort, review: libraryReview }),
+      api.songsPage(songQuery.search, songQuery.page, songQuery.limit, false, songQuery),
       api.dailyMix(24).catch(() => []),
       api.libraryStats().catch(() => null),
       options.initializeQueue
@@ -2745,8 +2770,7 @@ export default function App() {
     ]);
     if (isStale()) return;
     const songItems = songPageItem.items;
-    setSongs(songItems);
-    setLibrarySongPage(songPageItem);
+    commitLibrarySongPage(songQuery, songPageItem, songRequestId);
     setDailyMix(dailyItems);
     setLibraryStats(libraryStatsItem);
 
@@ -2947,14 +2971,17 @@ export default function App() {
       activateOfflineSession(readOfflineSongIndex());
       return;
     }
+    const generation = refreshGenerationRef.current;
+    const songQuery = songBrowseIntent.current;
+    const songRequestId = ++songPageRequestId.current;
     const [songPageItem, recentAddedItems, folderItems, libraryStatsItem] = await Promise.all([
-      api.songsPage(query, libraryPage, libraryPageSize, false, { sort: librarySort, review: libraryReview }),
+      api.songsPage(songQuery.search, songQuery.page, songQuery.limit, false, songQuery),
       api.recentAddedSongs(HOME_RECENT_LIMIT).catch(() => recentAddedSongs),
       api.folders(STARTUP_FOLDER_LIMIT).catch(() => folders),
       api.libraryStats().catch(() => libraryStats),
     ]);
-    setSongs(songPageItem.items);
-    setLibrarySongPage(songPageItem);
+    if (generation !== refreshGenerationRef.current) return;
+    commitLibrarySongPage(songQuery, songPageItem, songRequestId);
     setRecentAddedSongs(recentAddedItems);
     setFolders(folderItems);
     setLibraryStats(libraryStatsItem);
@@ -2964,6 +2991,8 @@ export default function App() {
     if (offlineModeRef.current) throw new Error("library refresh is unavailable offline");
     const albumQuery = { ...albumBrowseIntentRef.current };
     const artistQuery = { ...artistBrowseIntentRef.current };
+    const songQuery = songBrowseIntent.current;
+    const songRequestId = ++songPageRequestId.current;
     const affectedSongIDs = new Set(result.items.map((item) => item.song_id).filter((id) => id > 0));
     const currentSong = currentRef.current;
     const [
@@ -2980,7 +3009,7 @@ export default function App() {
       correctedFolderSongs,
       refreshedCurrent,
     ] = await Promise.all([
-      api.songsPage(query, libraryPage, libraryPageSize, false, { sort: librarySort, review: libraryReview }),
+      api.songsPage(songQuery.search, songQuery.page, songQuery.limit, false, songQuery),
       api.recentPlayedSongs(HOME_RECENT_LIMIT),
       api.recentAddedSongs(HOME_RECENT_LIMIT),
       api.dailyMix(24),
@@ -2995,8 +3024,7 @@ export default function App() {
     ]);
     if (!albumPageItem || !artistPageItem) throw new Error("metadata collection refresh was superseded");
 
-    setSongs(songPageItem.items);
-    setLibrarySongPage(songPageItem);
+    commitLibrarySongPage(songQuery, songPageItem, songRequestId);
     setRecentPlayedSongs(recentPlayedItems);
     setRecentAddedSongs(recentAddedItems);
     setDailyMix(dailyItems);
@@ -3010,8 +3038,22 @@ export default function App() {
     if (refreshedCurrent) updateSongState(refreshedCurrent);
   }
 
-  async function loadLibrarySongsPage(page: number, search = query, sort = librarySort, review = libraryReview) {
+  function commitLibrarySongPage(request: SongBrowseQuery, data: SongPage, id: number) {
+    // A background scan may read the same query more than once. Keep the
+    // newest successful read without letting it supersede a different search.
+    if (songBrowseIntent.current !== request || id < lastAppliedSongPage.current) return;
+    lastAppliedSongPage.current = id;
+    songBrowseCommitted.current = request;
+    setLibrarySongPage(data);
+    setSongs(data.items);
+    setLibraryPageLoading(false);
+  }
+
+  async function loadLibrarySongsPage(page: number, search = query, sort = librarySort, review = libraryReview, failure: TKey = "loadFailed") {
     const nextPage = Math.max(1, page);
+    const request = { page: nextPage, limit: libraryPageSize, search, sort, review };
+    songBrowseIntent.current = request;
+    const id = ++songPageRequestId.current;
     setLibraryPageLoading(true);
     try {
       if (offlineModeRef.current) {
@@ -3031,50 +3073,36 @@ export default function App() {
           return sort === "added_asc" ? compared : -compared;
         });
         const offset = (nextPage - 1) * libraryPageSize;
-        setLibraryPage(nextPage);
-        setSongs(cachedSongs.slice(offset, offset + libraryPageSize));
-        setLibrarySongPage({
+        commitLibrarySongPage(request, {
           items: cachedSongs.slice(offset, offset + libraryPageSize),
-          total: cachedSongs.length,
-          limit: libraryPageSize,
-          offset,
-          page: nextPage,
-        });
-        return;
+          total: cachedSongs.length, limit: libraryPageSize, offset, page: nextPage,
+        }, id);
+      } else {
+        const data = await api.songsPage(search, nextPage, libraryPageSize, false, { sort, review });
+        commitLibrarySongPage(request, data, id);
       }
-      const pageItem = await api.songsPage(search, nextPage, libraryPageSize, false, { sort, review });
-      setLibraryPage(pageItem.page);
-      setLibrarySongPage(pageItem);
-      setSongs(pageItem.items);
-    } finally {
+    } catch {
+      if (songBrowseIntent.current !== request || id < lastAppliedSongPage.current) return;
+      const committed = songBrowseCommitted.current;
+      songBrowseIntent.current = committed;
+      setQuery(committed.search);
+      setLibrarySort(committed.sort);
+      setLibraryReview(committed.review);
       setLibraryPageLoading(false);
+      showMessage(t(failure));
     }
   }
 
-  async function changeLibrarySort(next: SongSort) {
+  function changeLibrarySort(next: SongSort) {
     if (next === librarySort) return;
-    const previous = librarySort;
     setLibrarySort(next);
-    setLibraryPage(1);
-    try {
-      await loadLibrarySongsPage(1, query, next, libraryReview);
-    } catch {
-      setLibrarySort(previous);
-      showMessage(t("librarySortFailed"));
-    }
+    void loadLibrarySongsPage(1, query, next, libraryReview, "librarySortFailed");
   }
 
-  async function toggleLibraryReview() {
-    const next: SongReview = libraryReview === "incomplete" ? "" : "incomplete";
-    const previous = libraryReview;
+  function toggleLibraryReview() {
+    const next = libraryReview === "incomplete" ? "" : "incomplete";
     setLibraryReview(next);
-    setLibraryPage(1);
-    try {
-      await loadLibrarySongsPage(1, query, librarySort, next);
-    } catch {
-      setLibraryReview(previous);
-      showMessage(t("libraryReviewFailed"));
-    }
+    void loadLibrarySongsPage(1, query, librarySort, next, "libraryReviewFailed");
   }
 
   function applyAlbumFavoriteOverrides(items: Album[], responseMutationEpoch?: number) {
@@ -3381,7 +3409,9 @@ export default function App() {
     if (!auth?.user || authLoading) return;
     const pending: Promise<unknown>[] = [];
     if (librarySongPage && librarySongPage.limit !== libraryPageSize) {
-      const nextPage = Math.floor(librarySongPage.offset / libraryPageSize) + 1;
+      const nextPage = songBrowseIntent.current !== songBrowseCommitted.current
+        ? songBrowseIntent.current.page
+        : Math.floor(librarySongPage.offset / libraryPageSize) + 1;
       pending.push(loadLibrarySongsPage(nextPage));
     }
     if (albumPageData && albumPageData.limit !== gridPageSize) {
@@ -5881,7 +5911,6 @@ export default function App() {
                   shortcut={!mobileViewport ? (/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K") : undefined}
                   onSearch={(value) => {
                     setQuery(value);
-                    setLibraryPage(1);
                     if (value.trim()) setView("library");
                     void loadLibrarySongsPage(1, value);
                   }}
@@ -6142,7 +6171,6 @@ export default function App() {
                 onMetadataCorrected={(result, path) => refreshMetadataAfterCorrection(result, path)}
                 onSongSearch={(value) => {
                   setQuery(value);
-                  setLibraryPage(1);
                   void loadLibrarySongsPage(1, value);
                 }}
                 onPageChange={loadLibrarySongsPage}
@@ -9026,8 +9054,7 @@ function LibraryView({
           {activeTab === "songs" ? (
             <LibrarySortControl
               value={sort}
-              mobile={mobileBasic}
-              labels={{ sort: t("sort"), addedDesc: t("sortAddedDesc"), addedAsc: t("sortAddedAsc"), filenameAsc: t("sortFilenameAsc"), filenameDesc: t("sortFilenameDesc") }}
+              labels={{ sort: t("sort"), close: t("close"), addedDesc: t("sortAddedDesc"), addedAsc: t("sortAddedAsc"), filenameAsc: t("sortFilenameAsc"), filenameDesc: t("sortFilenameDesc") }}
               onChange={onSortChange}
             />
           ) : null}
@@ -12664,8 +12691,7 @@ type SongRowProps = {
   onEditMetadata: (song: Song) => void;
   onToggleSelected: (song: Song) => void;
   onCacheSong: (song: Song) => void;
-  onToggleMenu: (song: Song) => void;
-  registerMoreButton: (id: number, node: HTMLButtonElement | null) => void;
+  onToggleMenu: (song: Song, anchor: HTMLButtonElement) => void;
 };
 
 // SongRow is memoized so that during playback (current/progress changing) and other
@@ -12677,13 +12703,15 @@ const SongRow = memo(function SongRow({
   canSelect, canInsertNext, canShare, canOpenAlbum, canOpenArtist, hasOffline,
   onPlay, onFavorite, onAdd, onInsertNext, onShare, onOpenAlbum, onOpenArtist,
   canEditMetadata, onEditMetadata,
-  onToggleSelected, onCacheSong, onToggleMenu, registerMoreButton,
+  onToggleSelected, onCacheSong, onToggleMenu,
 }: SongRowProps) {
   return (
     <div
       className={active ? "song-row active" : "song-row"}
       style={virtual ? ({ top: index * SONG_ROW_HEIGHT } as React.CSSProperties) : undefined}
-      onDoubleClick={() => onPlay(song)}
+      onDoubleClick={(event) => {
+        if (event.target instanceof Element && !event.target.closest("button, a, label, input")) onPlay(song);
+      }}
     >
       {canSelect ? (
         <label className="row-check" aria-label={`${t("selected")} ${song.title}`}>
@@ -12696,7 +12724,9 @@ const SongRow = memo(function SongRow({
       ) : (
         <span>{index + 1}</span>
       )}
-      <span className="song-row-mobile-cover" aria-hidden="true"><MusicNotes /><LazyCoverImage src={coverUrl(song)} /></span>
+      <button type="button" className="song-row-mobile-cover" onClick={() => onPlay(song)} aria-label={`${t("play")}: ${song.title}`}>
+        <MusicNotes aria-hidden="true" /><LazyCoverImage src={coverUrl(song)} />
+      </button>
       <div className="song-row-copy">
         <button type="button" className="song-title-play" onClick={() => onPlay(song)} aria-label={`${t("play")}: ${song.title}`} title={song.title}>
           <strong>{song.title}</strong>
@@ -12763,10 +12793,17 @@ const SongRow = memo(function SongRow({
             </button>
           ) : null}
         </span>
-        <span className="song-row-actions-more">
+        <span className="song-row-actions-more" data-extra={canEditMetadata || !!song.mygo || undefined}>
           <button
-            ref={(node) => { registerMoreButton(song.id, node); }}
-            onClick={() => onToggleMenu(song)}
+            type="button"
+            aria-haspopup="menu"
+            onClick={(event) => onToggleMenu(song, event.currentTarget)}
+            onKeyDown={(event) => {
+              if (!menuOpen && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+                event.preventDefault();
+                onToggleMenu(song, event.currentTarget);
+              }
+            }}
             title={t("more")}
             aria-label={t("more")}
             aria-expanded={menuOpen}
@@ -12816,13 +12853,8 @@ function SongTable({
   const pendingScrollTopRef = useRef(0);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(520);
-  const [moreMenuSongId, setMoreMenuSongId] = useState<number | null>(null);
-  const moreButtonRefs = useRef(new Map<number, HTMLButtonElement | null>());
-  const [moreMenuPos, setMoreMenuPos] = useState<{ right: number; top: number } | null>(null);
-  const moreMenuRef = useDialogLifecycle<HTMLDivElement>(
-    () => setMoreMenuSongId(null),
-    moreMenuSongId != null && moreMenuPos != null && songs.some(song => song.id === moreMenuSongId),
-  );
+  const [openMenu, setOpenMenu] = useState<{ id: number; anchor: HTMLButtonElement } | null>(null);
+  const closeMenu = useCallback(() => setOpenMenu(null), []);
   const virtual = songs.length > VIRTUAL_TABLE_THRESHOLD;
   useLayoutEffect(() => {
     if (!virtual || !scrollerRef.current) return;
@@ -12839,36 +12871,6 @@ function SongTable({
         window.cancelAnimationFrame(scrollFrameRef.current);
     };
   }, []);
-  useEffect(() => {
-    if (moreMenuSongId == null) return;
-    const updatePos = () => {
-      const btn = moreButtonRefs.current.get(moreMenuSongId);
-      if (!btn) return;
-      const r = btn.getBoundingClientRect();
-      setMoreMenuPos({ right: window.innerWidth - r.right, top: r.bottom + 6 });
-    };
-    const close = () => setMoreMenuSongId(null);
-    const onPointer = (event: Event) => {
-      const target = event.target as HTMLElement | null;
-      if (target?.closest(".song-row-more-menu, .song-row-actions-more, .song-row-more-scrim")) return;
-      close();
-    };
-    const onScroll = (event: Event) => {
-      if (event.target instanceof Element && event.target.closest(".song-row-more-menu")) return;
-      close();
-    };
-    updatePos();
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", updatePos);
-    document.addEventListener("mousedown", onPointer);
-    document.addEventListener("touchstart", onPointer, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", updatePos);
-      document.removeEventListener("mousedown", onPointer);
-      document.removeEventListener("touchstart", onPointer);
-    };
-  }, [moreMenuSongId]);
   const handleVirtualScroll = (event: UIEvent<HTMLDivElement>) => {
     pendingScrollTopRef.current = event.currentTarget.scrollTop;
     if (scrollFrameRef.current != null) return;
@@ -12911,8 +12913,9 @@ function SongTable({
   const rowEditMetadata = useCallback((song: Song) => latest.current.onEditMetadata?.(song), []);
   const rowToggleSelected = useCallback((song: Song) => latest.current.onToggleSelected?.(song), []);
   const rowCacheSong = useCallback((song: Song) => latest.current.offlineCache?.onCacheSong(song), []);
-  const rowToggleMenu = useCallback((song: Song) => setMoreMenuSongId((cur) => (cur === song.id ? null : song.id)), []);
-  const registerMoreButton = useCallback((id: number, node: HTMLButtonElement | null) => { moreButtonRefs.current.set(id, node); }, []);
+  const rowToggleMenu = useCallback((song: Song, anchor: HTMLButtonElement) => {
+    setOpenMenu((open) => open?.anchor === anchor ? null : { id: song.id, anchor });
+  }, []);
   const renderRow = (song: Song, absoluteIndex: number) => (
     <SongRow
       key={song.id}
@@ -12920,7 +12923,7 @@ function SongTable({
       index={absoluteIndex}
       active={current?.id === song.id}
       selected={selectedIds?.has(song.id) ?? false}
-      menuOpen={moreMenuSongId === song.id}
+      menuOpen={openMenu?.id === song.id}
       virtual={virtual}
       t={t}
       offlineState={offlineButtonState(song)}
@@ -12942,7 +12945,6 @@ function SongTable({
       onToggleSelected={rowToggleSelected}
       onCacheSong={rowCacheSong}
       onToggleMenu={rowToggleMenu}
-      registerMoreButton={registerMoreButton}
     />
   );
   if (!songs.length) return <div className="empty">{t("noSongs")}</div>;
@@ -12956,57 +12958,46 @@ function SongTable({
       <span>{t("songActions")}</span>
     </div>
   );
-  const moreMenuSong = moreMenuSongId != null ? songs.find((s) => s.id === moreMenuSongId) : null;
-  const moreMenu = moreMenuSong && moreMenuPos ? createPortal(
-    <>
-    <button type="button" className="song-row-more-scrim" aria-label={t("close")} onClick={() => setMoreMenuSongId(null)} />
-    <div
-      ref={moreMenuRef}
-      className="song-row-more-menu"
-      role="menu"
-      aria-label={`${t("more")}: ${moreMenuSong.title}`}
-      style={{ right: moreMenuPos.right, top: moreMenuPos.top }}
-      onClick={(event) => event.stopPropagation()}
-    >
-      <div className="song-row-more-heading"><strong>{moreMenuSong.title}</strong><small>{moreMenuSong.artist}</small></div>
-      <button role="menuitem" onClick={() => { onFavorite(moreMenuSong); setMoreMenuSongId(null); }}>
+  const moreMenuSong = openMenu && songs.find(song => song.id === openMenu.id);
+  const moreMenu = openMenu?.anchor.isConnected && moreMenuSong ? (
+    <LibraryMenu anchor={openMenu.anchor} label={moreMenuSong.title} detail={moreMenuSong.artist}
+      closeLabel={t("close")} className="song-row-more-menu" align="end" onClose={closeMenu}>
+      <button role="menuitem" onClick={() => { onFavorite(moreMenuSong); closeMenu(); }}>
         <Heart weight={moreMenuSong.favorite ? "fill" : "regular"} />
         <span>{t(moreMenuSong.favorite ? "removeFavorite" : "addFavorite")}</span>
       </button>
-      {moreMenuSong.mygo ? <button role="menuitem" onClick={() => { requestMygoNavigation(moreMenuSong); setMoreMenuSongId(null); }}><MusicNotes /><span>{t("mygoOpenSource")}</span></button> : null}
-      {onOpenAlbum && (moreMenuSong.album_id || moreMenuSong.mygo) ? <button role="menuitem" onClick={() => { onOpenAlbum(moreMenuSong); setMoreMenuSongId(null); }}><Disc /><span>{t("mobileGoToAlbum")}</span></button> : null}
-      {onOpenArtist && (moreMenuSong.artist_id || moreMenuSong.mygo) ? <button role="menuitem" onClick={() => { onOpenArtist(moreMenuSong); setMoreMenuSongId(null); }}><UserCircle /><span>{t("mobileGoToArtist")}</span></button> : null}
+      {moreMenuSong.mygo ? <button role="menuitem" onClick={() => { requestMygoNavigation(moreMenuSong); closeMenu(); }}><MusicNotes /><span>{t("mygoOpenSource")}</span></button> : null}
+      {onOpenAlbum && (moreMenuSong.album_id || moreMenuSong.mygo) ? <button role="menuitem" onClick={() => { onOpenAlbum(moreMenuSong); closeMenu(); }}><Disc /><span>{t("mobileGoToAlbum")}</span></button> : null}
+      {onOpenArtist && (moreMenuSong.artist_id || moreMenuSong.mygo) ? <button role="menuitem" onClick={() => { onOpenArtist(moreMenuSong); closeMenu(); }}><UserCircle /><span>{t("mobileGoToArtist")}</span></button> : null}
       {onInsertNext ? (
-        <button role="menuitem" onClick={() => { onInsertNext(moreMenuSong); setMoreMenuSongId(null); }}>
+        <button role="menuitem" onClick={() => { onInsertNext(moreMenuSong); closeMenu(); }}>
           <SkipForward />
           <span>{t("playNext")}</span>
         </button>
       ) : null}
       {offlineCache ? (
-        <button role="menuitem" onClick={() => { offlineCache.onCacheSong(moreMenuSong); setMoreMenuSongId(null); }}>
+        <button role="menuitem" onClick={() => { offlineCache.onCacheSong(moreMenuSong); closeMenu(); }}>
           <DownloadSimple />
           <span>{offlineButtonState(moreMenuSong) === "cached" ? t("offlineCacheReadyShort") : t("offlineCacheSong")}</span>
         </button>
       ) : null}
-      <button role="menuitem" onClick={() => { onAdd(moreMenuSong); setMoreMenuSongId(null); }}>
+      <button role="menuitem" onClick={() => { onAdd(moreMenuSong); closeMenu(); }}>
         <PlaylistIcon />
         <span>{t("addToPlaylist")}</span>
       </button>
       {onShare ? (
-        <button role="menuitem" onClick={() => { onShare(moreMenuSong); setMoreMenuSongId(null); }}>
+        <button role="menuitem" onClick={() => { onShare(moreMenuSong); closeMenu(); }}>
           <ShareNetwork />
           <span>{t("share")}</span>
         </button>
       ) : null}
       {onEditMetadata ? (
-        <button role="menuitem" onClick={() => { onEditMetadata(moreMenuSong); setMoreMenuSongId(null); }}>
+        <button role="menuitem" onClick={() => { onEditMetadata(moreMenuSong); closeMenu(); }}>
           <PencilSimple />
           <span>{t("editMetadata")}</span>
         </button>
       ) : null}
-    </div>
-    </>,
-    document.querySelector(".app-shell") ?? document.body,
+    </LibraryMenu>
   ) : null;
   if (virtual) {
     return (

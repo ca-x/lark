@@ -2,8 +2,7 @@
    existing mobile palettes in mobile.css, never to an individual component. */
 .song-row .song-title-play { display:block; width:100%; height:auto; min-height:0; min-width:0; max-width:100%; padding:0; border:0 !important; border-radius:0; color:inherit; background:transparent !important; box-shadow:none !important; text-shadow:none !important; text-align:left; }
 .song-title-play strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.song-row-mobile-cover { display:none; }
-.song-row-more-scrim, .song-row-more-heading { display:none; }
+.song-row .song-row-mobile-cover { display:none; }
 
 @media (max-width:720px), (max-width:960px) and (max-height:500px) and (orientation:landscape) {
   .app-shell.mobile-experience {
@@ -34,6 +33,7 @@
     border:0;
     box-shadow:none;
   }
+  .app-shell.mobile-experience .topbar:has(> .topbar-search-spacer:only-child) { display:none; }
   .app-shell.mobile-experience[data-view='home'] .topbar { position:relative; }
   .app-shell.mobile-experience[data-view='home'] .topbar-search-spacer { display:none; }
   .listening-page-header { display:flex; align-items:center; gap:8px; min-width:0; }
@@ -113,7 +113,7 @@
   .app-shell.mobile-experience:not([data-mobile-player-expanded='true']):not(.lyrics-mode) .player {
     height:62px; min-height:62px; max-height:62px; padding:7px 9px; margin:3px 12px; border:1px solid var(--mobile-ui-border); border-radius:var(--listening-radius); background:var(--mobile-ui-surface); box-shadow:0 3px 12px #00000012;
   }
-  .mobile-experience .mobile-mini-player { grid-template-columns:minmax(0,1fr) 44px 44px; gap:3px; }
+  .mobile-experience .mobile-mini-player { grid-template-columns:minmax(0,1fr) repeat(2,calc(44px * var(--interface-button-relative-scale))); gap:3px; }
   .mobile-experience .mobile-mini-main { gap:10px; touch-action:pan-x; }
   .mobile-experience .mobile-mini-player :is(.mobile-mini-play,.mobile-mini-queue) { min-width:44px; min-height:44px; }
   .mobile-experience .mobile-mini-art { width:44px; height:44px; min-width:44px; border-radius:8px !important; box-shadow:none !important; }
@@ -137,42 +137,52 @@
   .mobile-experience .song-title-play { display:grid; align-content:center; min-height:48px; width:100%; gap:5px; }
   .mobile-experience .song-title-play strong { font-size:calc(15px * var(--interface-text-in-button-scale)); font-weight:600; }
   .mobile-experience .song-title-play .song-mobile-meta { margin:0; font-size:calc(12px * var(--interface-text-in-button-scale)); color:var(--mobile-ui-muted); }
-  .mobile-experience .song-row { grid-template-columns:48px minmax(0,1fr) 92px !important; padding:6px 0; min-height:64px; border-radius:0; border:0; background:transparent !important; gap:12px; box-shadow:none; }
-  .mobile-experience .song-row:has(.row-check) { grid-template-columns:32px 40px minmax(0,1fr) 92px !important; gap:8px; }
+  .mobile-experience .song-row { grid-template-columns:48px minmax(0,1fr) max-content !important; padding:6px 0; min-height:64px; border-radius:0; border:0; background:transparent !important; gap:12px; box-shadow:none; }
+  .mobile-experience .song-row:has(.row-check) { grid-template-columns:32px 44px minmax(0,1fr) max-content !important; gap:8px; }
   .mobile-experience .song-row > span:first-child { display:none; }
   .mobile-experience .song-row-copy { min-width:0; overflow:hidden; }
   .mobile-experience .song-row-copy > :is(.artist-link,small:not(.song-mobile-meta)) { display:none; }
   .mobile-experience .song-row .song-title-play { width:100%; height:auto; min-height:48px; display:grid; align-content:center; justify-items:start; padding:0; gap:5px; text-align:left; background:transparent !important; }
   .mobile-experience .song-row .song-title-play :is(strong,small) { width:100%; min-width:0; text-align:left; }
   .mobile-experience .song-row .song-mobile-meta { display:block !important; line-height:1.45; }
-  .mobile-experience .song-row-mobile-cover { display:grid; place-items:center; position:relative; width:48px; height:48px; overflow:hidden; border-radius:7px; background:var(--mobile-ui-surface-2); color:var(--mobile-ui-muted); }
-  .mobile-experience .song-row:has(.row-check) > .song-row-mobile-cover { width:40px; height:44px; }
+  .mobile-experience .song-row .song-row-mobile-cover { zoom:1; display:grid; padding:0; border:0; box-shadow:none; place-items:center; position:relative; width:48px; height:48px; overflow:hidden; border-radius:7px; background:var(--mobile-ui-surface-2); color:var(--mobile-ui-muted); }
+  .mobile-experience .song-row:has(.row-check) > .song-row-mobile-cover { width:44px; height:44px; }
   .mobile-experience .song-row-mobile-cover > svg { width:22px; height:22px; }
   .mobile-experience .song-row-mobile-cover img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
   .mobile-experience .song-row.active .song-title-play strong { color:var(--mobile-ui-accent); }
   .mobile-experience .song-row-actions > .song-row-favorite { display:none; }
   .mobile-experience .song-row:has(.row-check) .song-row-actions > button:not(.song-row-play) { display:none; }
-  .mobile-experience .song-table { gap:0; }
-  :root[data-theme='smartisan-classic'] .mobile-experience .song-table { background:transparent; }
+  .mobile-experience .song-table { gap:0; container:mobile-songs / inline-size; }
+  .mobile-experience .song-row-actions { width:auto; }
+  @container mobile-songs (max-width:300px) {
+    .mobile-experience .song-row, .mobile-experience .song-row:has(.row-check) { gap:6px; }
+    .mobile-experience .song-row .song-row-actions > .song-row-play { display:none; }
+    .mobile-experience .song-row:has(.row-check) > .song-row-mobile-cover { display:none; }
+    .mobile-experience .song-row:has(.row-check) { grid-template-columns:32px minmax(0,1fr) max-content !important; }
+  }
+  :root[data-theme='smartisan-classic'] .mobile-experience .song-table { padding:0; background:transparent; }
+  :root[data-theme='smartisan-classic'] .mobile-experience .song-row { padding:6px 0; }
+  :root[data-theme='smartisan-classic'] .mobile-experience .song-row:not(.active) .song-title-play strong { color:var(--mobile-ui-text); }
   :root[data-theme='smartisan-classic'] .mobile-experience .song-row .song-mobile-meta { color:var(--mobile-ui-muted); }
-  .mobile-experience .song-row-more-scrim { display:block; position:fixed; inset:0; z-index:1399; width:100%; height:100%; padding:0; border:0; border-radius:0; background:#0007; }
-  .mobile-experience .song-row-more-menu { z-index:1400; position:fixed; inset:auto 0 0 !important; width:100%; max-height:80dvh; overflow-y:auto; overscroll-behavior:contain; padding:12px 20px calc(16px + var(--safe-bottom)); border:0; border-radius:24px 24px 0 0; background:var(--mobile-ui-surface); color:var(--mobile-ui-text); box-shadow:0 -8px 32px #0002; }
-  .mobile-experience .song-row-more-heading { display:grid; gap:6px; padding:12px 0 16px; border-bottom:1px solid var(--mobile-ui-border); margin-bottom:8px; }
-  .mobile-experience .song-row-more-heading strong { font-size:17px; line-height:1.5; }
-  .mobile-experience .song-row-more-heading small { font-size:13px; color:var(--mobile-ui-muted); }
-  .mobile-experience .song-row-more-menu > button { min-height:48px; padding:10px 0; gap:14px; border:0; border-radius:8px; color:var(--mobile-ui-text); font-size:calc(15px * var(--interface-text-in-button-scale)); }
   .mobile-experience .song-row-more-menu > button svg { width:22px; height:22px; }
   .mobile-experience .song-row-actions button { min-width:44px; min-height:44px; }
+  .app-shell.mobile-experience .pagination-controls {
+    position:static; zoom:1; margin-top:16px; padding:12px; gap:8px;
+    border:0; border-radius:12px; background:var(--mobile-ui-surface); box-shadow:none;
+    opacity:1; pointer-events:auto; transform:none; transition:none; backdrop-filter:none;
+  }
+  .mobile-experience .pagination-controls :is(button,input) { min-height:44px; }
+  .mobile-experience .pagination-spacer { height:48px; }
   .mobile-experience .library-actions { gap:12px; }
   .mobile-experience .library-actions h2 { font-size:28px; letter-spacing:0; margin:0; }
-  .mobile-experience .library-view .section-head.library-actions > div { display:grid !important; grid-template-columns:minmax(0,1fr) auto auto; gap:8px; width:100%; }
-  .mobile-experience .library-actions .song-search-combobox { grid-column:1 / -1; width:100% !important; max-width:none !important; }
-  .mobile-experience .library-sort-control { grid-column:1; grid-row:2; min-width:0; }
+  .mobile-experience .library-view .section-head.library-actions > div { display:flex !important; flex-wrap:wrap; gap:8px; width:100%; }
+  .mobile-experience .library-actions .song-search-combobox { flex:0 0 100%; width:100% !important; max-width:none !important; }
+  .mobile-experience .library-sort-control { flex:1 1 auto; min-width:0; max-width:100%; }
   .mobile-experience .library-sort-trigger { width:100%; min-height:44px; padding:8px 12px; border:0; border-radius:10px; font-size:12px; }
-  .mobile-experience .library-actions .library-review-filter { grid-column:2; grid-row:2; width:auto !important; min-width:0; min-height:44px; padding:8px; border:0; border-radius:10px; font-size:12px !important; white-space:nowrap; }
+  .mobile-experience .library-actions .library-review-filter { flex:1 1 auto; width:auto !important; min-width:0; min-height:44px; padding:8px; border:0; border-radius:10px; font-size:12px !important; white-space:nowrap; }
   .mobile-experience .library-actions .library-review-filter::before, .mobile-experience .library-actions .library-review-filter::after { display:none; }
-  .mobile-experience .library-actions .library-select-toggle { grid-column:3; grid-row:2; min-height:44px; min-width:44px; width:auto !important; padding:8px; font-size:calc(12px * var(--interface-text-in-button-scale)); border:0; border-radius:10px; background:var(--mobile-ui-surface-2); }
-  .mobile-experience .selection-actions { grid-column:1 / -1; width:100%; min-width:0; flex-wrap:wrap; gap:6px; padding:8px; border-radius:14px; }
+  .mobile-experience .library-actions .library-select-toggle { order:1; min-height:44px; min-width:44px; width:auto !important; padding:8px; font-size:calc(12px * var(--interface-text-in-button-scale)); border:0; border-radius:10px; background:var(--mobile-ui-surface-2); }
+  .mobile-experience .selection-actions { order:2; width:100%; min-width:0; flex-wrap:wrap; gap:6px; padding:8px; border-radius:14px; }
   .mobile-experience .selection-actions > span { flex-basis:100%; padding:0 4px; }
   .mobile-experience .selection-actions button { flex:1 1 auto; min-height:44px; padding:8px; border-radius:10px; font-size:calc(12px * var(--interface-text-in-button-scale)); white-space:nowrap; }
   .mobile-experience .library-tabs { padding:0; border:0; border-radius:0; background:transparent !important; gap:16px; overflow-x:auto; scrollbar-width:none; }
