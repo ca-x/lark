@@ -205,8 +205,8 @@
   .mobile-experience .mobile-my-item { min-height:76px; border-radius:0; border:0; border-bottom:1px solid var(--mobile-ui-border); background:transparent; box-shadow:none; padding-inline:0; }
   .mobile-experience .mobile-my-icon { background:transparent; border:0; color:var(--mobile-ui-accent); box-shadow:none; }
   .mobile-experience .queue-panel { border-radius:24px 24px 0 0; left:0; right:0; bottom:0; width:100%; max-height:76dvh; padding-bottom:var(--safe-bottom); background:var(--mobile-ui-surface); }
-  .mobile-experience .queue-head { min-height:60px; padding-inline:20px; }
-  .mobile-experience .queue-list { overscroll-behavior:contain; }
+  .mobile-experience .queue-head { min-height:60px; padding:8px max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left)); }
+  .mobile-experience .queue-list { padding-inline:max(10px,env(safe-area-inset-left)) max(10px,env(safe-area-inset-right)); padding-bottom:12px; }
   .app-shell.mobile-experience .queue-list > button { border:0; border-radius:10px; background:var(--mobile-ui-surface) !important; }
   .app-shell.mobile-experience .queue-list > button.active { background:var(--mobile-ui-surface-2) !important; }
   .app-shell.mobile-experience .queue-list :is(small,em) { opacity:1; color:var(--mobile-ui-muted) !important; }

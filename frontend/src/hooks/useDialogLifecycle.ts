@@ -12,7 +12,7 @@ export function useDialogLifecycle<T extends HTMLElement>(onClose: () => void, e
     const dialog = dialogRef.current;
     const focusSelector = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
     const isAvailable = (node: HTMLElement) => !node.hasAttribute("disabled") && node.tabIndex !== -1 && node.getClientRects().length > 0 && !node.closest("[inert]");
-    const isTopDialog = () => Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')).filter((node) => node.getClientRects().length > 0 && !node.closest("[inert]")).at(-1) === dialog;
+    const isTopDialog = () => !document.querySelector("dialog:modal") && Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')).filter((node) => node.getClientRects().length > 0 && !node.closest("[inert]")).at(-1) === dialog;
     const focusFirst = () => {
       if (!isTopDialog()) return;
       const preferred = dialog?.querySelector<HTMLElement>("[data-autofocus], [autofocus]");

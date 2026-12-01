@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -44,6 +44,7 @@ type Detail =
   | null;
 type Theme = "classic" | "vinyl" | "cassette";
 type PlaybackEngine = { kind: "native" | "web"; songID: number };
+type CatalogStatus = { key: string; state: "loading" | "ready" | "failed" };
 
 const SONG_PAGE_SIZE = 80;
 const GRID_PAGE_SIZE = 48;
@@ -265,7 +266,7 @@ export function App() {
   const [songs, setSongs] = useState<Song[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [artists, setArtists] = useState<Artist[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [catalogStatus, setCatalogStatus] = useState<CatalogStatus | null>(null);
   const [error, setError] = useState("");
   const [queue, setQueue] = useState<Song[]>([]);
   const [queueIndex, setQueueIndex] = useState(0);
@@ -301,11 +302,25 @@ export function App() {
   const [serverSwitch, setServerSwitch] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const libraryRef = useRef<HTMLElement>(null);
+  const detailBackRef = useRef<HTMLButtonElement>(null);
   const progressSavedAt = useRef(0);
   const requestId = useRef(0);
+  const albumNavigationRequest = useRef(0);
   const current = queue[queueIndex] ?? null;
   const activeTab = section === "favorites" ? favoriteSection : section;
   const isFavorites = section === "favorites";
+  const searchPending = !detail && section === "songs" && query.trim() !== search;
+  const detailKey = detail ? JSON.stringify([detail.kind, detail.item.id]) : "";
+  const catalogKey = detailKey || JSON.stringify([section, activeTab, offset, activeTab === "songs" ? search : ""]);
+  const loading = searchPending || catalogStatus?.key !== catalogKey || catalogStatus.state === "loading";
+  const catalogReady = !loading && catalogStatus?.state === "ready";
+
+  useLayoutEffect(() => {
+    if (!detailKey) return;
+    libraryRef.current?.scrollTo({ top: 0, behavior: "instant" });
+    detailBackRef.current?.focus({ preventScroll: true });
+  }, [detailKey]);
 
   useEffect(() => {
     document.documentElement.lang = isMyGo()
@@ -353,9 +368,9 @@ export function App() {
   }, [query]);
 
   useEffect(() => {
-    if (!connection?.connected) return;
+    if (!connection?.connected || searchPending) return;
     const id = ++requestId.current;
-    setLoading(true);
+    setCatalogStatus({ key: catalogKey, state: "loading" });
     setError("");
     const load = async () => {
       if (detail?.kind === "album") {
@@ -417,14 +432,15 @@ export function App() {
         setAlbums(data.albums);
         setArtists(data.artists);
         setTotal(data.total);
+        setCatalogStatus({ key: catalogKey, state: "ready" });
       })
       .catch((cause) => {
-        if (id === requestId.current) void reportError(cause);
-      })
-      .finally(() => {
-        if (id === requestId.current) setLoading(false);
+        if (id !== requestId.current) return;
+        setCatalogStatus({ key: catalogKey, state: "failed" });
+        void reportError(cause, () => id === requestId.current);
       });
-  }, [connection?.connected, activeTab, isFavorites, search, offset, detail]);
+    return () => { requestId.current++; };
+  }, [connection?.connected, activeTab, isFavorites, search, searchPending, offset, detail, catalogKey]);
 
   useEffect(() => {
     if (!connection?.connected || !current || !audioRef.current) return;
@@ -627,6 +643,22 @@ export function App() {
     };
   }, [next]);
 
+  const navigateToDetail = useCallback((nextDetail: Detail) => {
+    albumNavigationRequest.current++;
+    setDetail(nextDetail);
+  }, []);
+
+  async function openSongAlbum(albumId: number) {
+    const id = ++albumNavigationRequest.current;
+    const isCurrent = () => id === albumNavigationRequest.current;
+    try {
+      const album = await Desktop.album(albumId);
+      if (isCurrent()) navigateToDetail({ kind: "album", item: album });
+    } catch (cause) {
+      if (isCurrent()) void reportError(cause, isCurrent);
+    }
+  }
+
   const openLink = useCallback(
     async (link: DeepLink) => {
       if (!connection?.connected) return;
@@ -641,13 +673,16 @@ export function App() {
         const song = await Desktop.song(link.id);
         playSong(song, [song]);
       } else if (link.kind === "album") {
+        const id = ++albumNavigationRequest.current;
         const album = await Desktop.album(link.id);
-        setDetail({ kind: "album", item: album });
-        setSection("albums");
+        if (id === albumNavigationRequest.current) {
+          navigateToDetail({ kind: "album", item: album });
+          setSection("albums");
+        }
       }
       setPendingLink(null);
     },
-    [connection, playSong],
+    [connection, navigateToDetail, playSong],
   );
 
   useEffect(() => {
@@ -671,16 +706,18 @@ export function App() {
 
   function switchSection(nextSection: Section) {
     setSection(nextSection);
-    setDetail(null);
+    navigateToDetail(null);
     setOffset(0);
     setQuery("");
+    setSearch("");
   }
 
-  async function reportError(cause: unknown) {
+  async function reportError(cause: unknown, isCurrent = () => true) {
     const message = errorText(cause);
     if (/Unauthenticated|session expired/i.test(message)) {
       try {
         const status = await Desktop.status();
+        if (!isCurrent()) return;
         if (!status.connected) {
           setConnection(status);
           return;
@@ -689,7 +726,7 @@ export function App() {
         /* Show the original request failure below. */
       }
     }
-    setError(message);
+    if (isCurrent()) setError(message);
   }
 
   async function toggleFavorite(
@@ -787,7 +824,7 @@ export function App() {
 
   const list = songs;
   return (
-    <div className="desktop-shell">
+    <div className="desktop-shell" data-drawer-open={drawer ? "true" : undefined}>
       <aside className="desktop-sidebar">
         <div className="desktop-brand">
           <span className="brand-symbol">
@@ -857,6 +894,7 @@ export function App() {
               void Desktop.disconnect()
                 .then(() => {
                   setPlaying(false);
+                  navigateToDetail(null);
                   setConnection({
                     connected: false,
                     has_session: false,
@@ -894,12 +932,16 @@ export function App() {
               <MagnifyingGlass />
               <input
                 ref={searchRef}
+                type="search"
                 value={query}
                 onChange={(event) => {
                   setQuery(event.target.value);
                   setSection("songs");
-                  setDetail(null);
+                  navigateToDetail(null);
                   setOffset(0);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) setSearch(query.trim());
                 }}
                 placeholder={t("searchSongs")}
                 aria-label={t("searchSongs")}
@@ -916,11 +958,11 @@ export function App() {
           </div>
         </header>
 
-        <main className="library-main" aria-busy={loading}>
+        <main ref={libraryRef} className="library-main" aria-busy={loading}>
           {detail ? (
-            <button className="back-button" onClick={() => setDetail(null)}>
+            <button ref={detailBackRef} className="back-button" onClick={() => navigateToDetail(null)}>
               <ArrowLeft />{" "}
-              {detail.kind === "album" ? t("backToAlbums") : t("backToArtists")}
+              {section === "albums" ? t("backToAlbums") : section === "artists" ? t("backToArtists") : section === "favorites" ? t("favorites") : t("library")}
             </button>
           ) : null}
           {detail?.kind === "album" ? (
@@ -944,7 +986,8 @@ export function App() {
                 <div className="hero-actions">
                   <button
                     className="primary-action"
-                    onClick={() => songs[0] && playSong(songs[0], songs)}
+                    disabled={!catalogReady || !list.length}
+                    onClick={() => playSong(list[0], list)}
                   >
                     <Play weight="fill" /> {t("playAll")}
                   </button>
@@ -986,7 +1029,8 @@ export function App() {
                 <div className="hero-actions">
                   <button
                     className="primary-action"
-                    onClick={() => songs[0] && playSong(songs[0], songs)}
+                    disabled={!catalogReady || !list.length}
+                    onClick={() => playSong(list[0], list)}
                   >
                     <Play weight="fill" /> {t("playArtist")}
                   </button>
@@ -1033,14 +1077,14 @@ export function App() {
                         : t("favoritesIntro")}
                 </p>
               </div>
-              <span className="item-count">
+              {catalogReady ? <span className="item-count">
                 {total.toLocaleString()}{" "}
                 {activeTab === "songs"
                   ? t("songCountUnit")
                   : activeTab === "albums"
                     ? t("albumCountUnit")
                     : t("artistCountUnit")}
-              </span>
+              </span> : null}
             </div>
           ) : null}
           {section === "favorites" && !detail ? (
@@ -1064,7 +1108,7 @@ export function App() {
               ))}
             </div>
           ) : null}
-          {detail?.kind === "artist" && albums.length ? (
+          {catalogReady && detail?.kind === "artist" && albums.length ? (
             <>
               <h2 className="subheading">{t("albums")}</h2>
               <div className="album-grid compact-grid">
@@ -1072,7 +1116,7 @@ export function App() {
                   <AlbumCard
                     key={album.id}
                     album={album}
-                    onOpen={() => setDetail({ kind: "album", item: album })}
+                    onOpen={() => navigateToDetail({ kind: "album", item: album })}
                     onFavorite={() =>
                       void toggleFavorite("album", album.id, album.favorite)
                     }
@@ -1082,7 +1126,7 @@ export function App() {
               <h2 className="subheading">{t("songs")}</h2>
             </>
           ) : null}
-          {error ? (
+          {error && !loading ? (
             <div className="error-panel" role="alert">
               {error}
               <button onClick={() => setError("")}>{t("close")}</button>
@@ -1091,7 +1135,7 @@ export function App() {
           {loading ? (
             <div className="loading-state" role="status"><CircleNotch className="connection-spinner" aria-hidden="true" /> {t("loadingRecords")}</div>
           ) : null}
-          {!loading && (activeTab === "songs" || !!detail) ? (
+          {catalogReady && list.length > 0 && (activeTab === "songs" || !!detail) ? (
             <div className="song-list">
               <div className="song-list-head">
                 <span>#</span>
@@ -1114,7 +1158,10 @@ export function App() {
                   </span>
                   <button type="button" className="song-name" onClick={() => playSong(song, list)}
                     title={song.title} aria-label={`${t("play")} ${song.title}`}>
-                    <Cover kind="song-cover" id={song.id} version={song.cover_version} />
+                    <span className="song-cover-target">
+                      <Cover kind="song-cover" id={song.id} version={song.cover_version} />
+                      <span className="song-cover-play" aria-hidden="true"><Play weight="fill" /></span>
+                    </span>
                     <span className="song-name-copy">
                       <strong>{song.title}</strong>
                       <small>{song.artist}</small>
@@ -1123,14 +1170,7 @@ export function App() {
                   <button
                     className="song-album-link"
                     disabled={!song.album_id}
-                    onClick={() => {
-                      if (song.album_id)
-                        void Desktop.album(song.album_id)
-                          .then((album) =>
-                            setDetail({ kind: "album", item: album }),
-                          )
-                          .catch((cause) => void reportError(cause));
-                    }}
+                    onClick={() => { if (song.album_id) void openSongAlbum(song.album_id); }}
                   >
                     {song.album}
                   </button>
@@ -1138,13 +1178,6 @@ export function App() {
                     {duration(song.duration_seconds)}
                   </span>
                   <div className="song-actions">
-                    <button
-                      title={t("play")}
-                      aria-label={`${t("play")} ${song.title}`}
-                      onClick={() => playSong(song, list)}
-                    >
-                      <Play weight="fill" />
-                    </button>
                     <button
                       title={song.favorite ? t("unfavorite") : t("favorite")}
                       aria-pressed={song.favorite}
@@ -1162,13 +1195,13 @@ export function App() {
               ))}
             </div>
           ) : null}
-          {!loading && !detail && activeTab === "albums" ? (
+          {catalogReady && !detail && activeTab === "albums" ? (
             <div className="album-grid">
               {albums.map((album) => (
                 <AlbumCard
                   key={album.id}
                   album={album}
-                  onOpen={() => setDetail({ kind: "album", item: album })}
+                  onOpen={() => navigateToDetail({ kind: "album", item: album })}
                   onFavorite={() =>
                     void toggleFavorite("album", album.id, album.favorite)
                   }
@@ -1176,12 +1209,12 @@ export function App() {
               ))}
             </div>
           ) : null}
-          {!loading && !detail && activeTab === "artists" ? (
+          {catalogReady && !detail && activeTab === "artists" ? (
             <div className="artist-grid">
               {artists.map((artist) => (
                 <article className="artist-card" key={artist.id}>
                   <button
-                    onClick={() => setDetail({ kind: "artist", item: artist })}
+                    onClick={() => navigateToDetail({ kind: "artist", item: artist })}
                   >
                     <Cover kind="artist-cover" id={artist.id} />
                     <strong>{artist.name}</strong>
@@ -1205,15 +1238,14 @@ export function App() {
               ))}
             </div>
           ) : null}
-          {!loading &&
-          !detail &&
+          {catalogReady &&
           !songs.length &&
           !albums.length &&
           !artists.length &&
           !error ? (
-            <div className="empty-state">{t("emptyLibrary")}</div>
+            <div className="empty-state">{!detail && activeTab === "songs" && search ? t("noSearchResults") : t("emptyLibrary")}</div>
           ) : null}
-          {!detail &&
+          {catalogReady && !detail &&
           total > (activeTab === "songs" ? SONG_PAGE_SIZE : GRID_PAGE_SIZE) ? (
             <div className="page-controls">
               <button
@@ -1261,6 +1293,97 @@ export function App() {
             </div>
           ) : null}
         </main>
+        {drawer === "lyrics" ? (
+          <aside className="lyrics-drawer" ref={drawerRef} role="region" aria-label={t("lyrics")}>
+            <div>
+              <strong>{t("lyrics")}</strong>
+              <button onClick={() => setDrawer(null)}>{t("close")}</button>
+            </div>
+            <p>
+              {lyrics === null ? t("loadingLyrics") : lyrics ? lyrics.replace(/\[[^\]]+\]/g, "").trim() : t("noLyrics")}
+            </p>
+          </aside>
+        ) : null}
+        {drawer === "settings" ? (
+          <aside className="settings-drawer" ref={drawerRef} role="region" aria-label={t("desktopSettings")}>
+            <div>
+              <strong>{t("desktopSettings")}</strong>
+              <button onClick={() => setDrawer(null)}>{t("close")}</button>
+            </div>
+            <div className="desktop-connection-setting">
+              <strong>{t("grpcConnection")}</strong>
+              <span className="connection-status" data-online={(settingsConnection ?? connection)?.connected ? "true" : "false"} role="status"><span className="connection-dot" aria-hidden="true" />{(settingsConnection ?? connection)?.connected ? t("connectionOnline") : t("connectionOffline")}</span>
+              <span className="transport-badge">{transportLabel((settingsConnection ?? connection)?.transport)}</span>
+              <small>{(settingsConnection ?? connection)?.server_url || ""}</small>
+              {(settingsConnection ?? connection)?.error ? <small role="alert">{(settingsConnection ?? connection)?.error}</small> : null}
+              <button type="button" disabled={checkingConnection} onClick={() => {
+                setCheckingConnection(true);
+                void Desktop.status().then((value) => {
+                  setSettingsConnection(value);
+                  if (value.connected) setConnection(value);
+                  if (!value.has_session) setConnection(value);
+                }).catch((cause) => setSettingsConnection({ ...connection, connected: false, error: errorText(cause) })).finally(() => setCheckingConnection(false));
+              }}>{checkingConnection ? t("checkingConnection") : t("checkConnection")}</button>
+            </div>
+            <label>
+              {t("closeBehavior")}
+              <select
+                value={closeBehavior}
+                onChange={(event) => {
+                  const value = event.target.value as "tray" | "quit";
+                  void Desktop.setCloseBehavior(value)
+                    .then(() => setCloseBehavior(value))
+                    .catch((cause) => setError(errorText(cause)));
+                }}
+              >
+                <option value="tray">{t("closeToTray")}</option>
+                <option value="quit">{t("quitApp")}</option>
+              </select>
+            </label>
+            <p>{t("noTrayHint")}</p>
+            <label>
+              {t("playerTheme")}
+              <select
+                value={theme}
+                onChange={(event) => {
+                  const value = event.target.value as Theme;
+                  setTheme(value);
+                  void Desktop.setTheme(value).catch(
+                    (cause) => void reportError(cause),
+                  );
+                }}
+              >
+                <option value="classic">{t("classic")}</option>
+                <option value="vinyl">{t("vinyl")}</option>
+                <option value="cassette">{t("cassette")}</option>
+              </select>
+            </label>
+          </aside>
+        ) : null}
+        {drawer === "queue" ? (
+          <aside className="queue-drawer" ref={drawerRef} role="region" aria-label={t("queue")}>
+            <div>
+              <strong>{t("queue")}</strong>
+              <button onClick={() => setDrawer(null)}>{t("close")}</button>
+            </div>
+            {!queue.length && <p className="queue-empty">{t("chooseSong")}</p>}
+            {queue.map((song, index) => (
+              <button
+                key={`${song.id}-${index}`}
+                className={index === queueIndex ? "active" : ""}
+                aria-current={index === queueIndex ? "true" : undefined}
+                onClick={() => {
+                  setQueueIndex(index);
+                  setPlaying(true);
+                }}
+              >
+                <span>{index + 1}</span>
+                <strong>{song.title}</strong>
+                <small>{song.artist}</small>
+              </button>
+            ))}
+          </aside>
+        ) : null}
       </div>
 
       {serverSwitch ? (
@@ -1297,97 +1420,6 @@ export function App() {
               </button>
             </div>
           </dialog>
-      ) : null}
-      {drawer === "lyrics" ? (
-        <aside className="lyrics-drawer" ref={drawerRef} role="region" aria-label={t("lyrics")}>
-          <div>
-            <strong>{t("lyrics")}</strong>
-            <button onClick={() => setDrawer(null)}>{t("close")}</button>
-          </div>
-          <p>
-            {lyrics === null ? t("loadingLyrics") : lyrics ? lyrics.replace(/\[[^\]]+\]/g, "").trim() : t("noLyrics")}
-          </p>
-        </aside>
-      ) : null}
-      {drawer === "settings" ? (
-        <aside className="settings-drawer" ref={drawerRef} role="region" aria-label={t("desktopSettings")}>
-          <div>
-            <strong>{t("desktopSettings")}</strong>
-            <button onClick={() => setDrawer(null)}>{t("close")}</button>
-          </div>
-          <div className="desktop-connection-setting">
-            <strong>{t("grpcConnection")}</strong>
-            <span className="connection-status" data-online={(settingsConnection ?? connection)?.connected ? "true" : "false"} role="status"><span className="connection-dot" aria-hidden="true" />{(settingsConnection ?? connection)?.connected ? t("connectionOnline") : t("connectionOffline")}</span>
-            <span className="transport-badge">{transportLabel((settingsConnection ?? connection)?.transport)}</span>
-            <small>{(settingsConnection ?? connection)?.server_url || ""}</small>
-            {(settingsConnection ?? connection)?.error ? <small role="alert">{(settingsConnection ?? connection)?.error}</small> : null}
-            <button type="button" disabled={checkingConnection} onClick={() => {
-              setCheckingConnection(true);
-              void Desktop.status().then((value) => {
-                setSettingsConnection(value);
-                if (value.connected) setConnection(value);
-                if (!value.has_session) setConnection(value);
-              }).catch((cause) => setSettingsConnection({ ...connection, connected: false, error: errorText(cause) })).finally(() => setCheckingConnection(false));
-            }}>{checkingConnection ? t("checkingConnection") : t("checkConnection")}</button>
-          </div>
-          <label>
-            {t("closeBehavior")}
-            <select
-              value={closeBehavior}
-              onChange={(event) => {
-                const value = event.target.value as "tray" | "quit";
-                void Desktop.setCloseBehavior(value)
-                  .then(() => setCloseBehavior(value))
-                  .catch((cause) => setError(errorText(cause)));
-              }}
-            >
-              <option value="tray">{t("closeToTray")}</option>
-              <option value="quit">{t("quitApp")}</option>
-            </select>
-          </label>
-          <p>{t("noTrayHint")}</p>
-          <label>
-            {t("playerTheme")}
-            <select
-              value={theme}
-              onChange={(event) => {
-                const value = event.target.value as Theme;
-                setTheme(value);
-                void Desktop.setTheme(value).catch(
-                  (cause) => void reportError(cause),
-                );
-              }}
-            >
-              <option value="classic">{t("classic")}</option>
-              <option value="vinyl">{t("vinyl")}</option>
-              <option value="cassette">{t("cassette")}</option>
-            </select>
-          </label>
-        </aside>
-      ) : null}
-      {drawer === "queue" ? (
-        <aside className="queue-drawer" ref={drawerRef} role="region" aria-label={t("queue")}>
-          <div>
-            <strong>{t("queue")}</strong>
-            <button onClick={() => setDrawer(null)}>{t("close")}</button>
-          </div>
-          {!queue.length && <p className="queue-empty">{t("chooseSong")}</p>}
-          {queue.map((song, index) => (
-            <button
-              key={`${song.id}-${index}`}
-              className={index === queueIndex ? "active" : ""}
-              aria-current={index === queueIndex ? "true" : undefined}
-              onClick={() => {
-                setQueueIndex(index);
-                setPlaying(true);
-              }}
-            >
-              <span>{index + 1}</span>
-              <strong>{song.title}</strong>
-              <small>{song.artist}</small>
-            </button>
-          ))}
-        </aside>
       ) : null}
       {current && theme !== "classic" ? (
         <aside className="theme-overlay">

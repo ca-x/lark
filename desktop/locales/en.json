@@ -62,6 +62,7 @@
   "vinyl": "Vinyl",
   "cassette": "Cassette",
   "emptyLibrary": "Nothing here yet.",
+  "noSearchResults": "No songs match your search.",
   "loadingRecords": "Organizing records…",
   "loadingLyrics": "Loading lyrics…",
   "previousPage": "Previous page",

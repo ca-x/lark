@@ -244,6 +244,10 @@ export interface Messages {
    */
   emptyLibrary(): string;
   /**
+   * `No songs match your search.`
+   */
+  noSearchResults(): string;
+  /**
    * `Organizing records…`
    */
   loadingRecords(): string;
@@ -449,6 +453,7 @@ const catalog = createCatalog<Messages>({
     "vinyl": [],
     "cassette": [],
     "emptyLibrary": [],
+    "noSearchResults": [],
     "loadingRecords": [],
     "loadingLyrics": [],
     "previousPage": [],
@@ -546,6 +551,7 @@ const catalog = createCatalog<Messages>({
       "vinyl": "Vinyl",
       "cassette": "Cassette",
       "emptyLibrary": "Nothing here yet.",
+      "noSearchResults": "No songs match your search.",
       "loadingRecords": "Organizing records…",
       "loadingLyrics": "Loading lyrics…",
       "previousPage": "Previous page",
@@ -642,6 +648,7 @@ const catalog = createCatalog<Messages>({
       "vinyl": "黑胶",
       "cassette": "磁带",
       "emptyLibrary": "这里还没有内容。",
+      "noSearchResults": "没有找到匹配的歌曲。",
       "loadingRecords": "正在整理唱片…",
       "loadingLyrics": "正在加载歌词…",
       "previousPage": "上一页",

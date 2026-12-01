@@ -360,6 +360,29 @@ try {
   await browser("click", ".song-row-more-menu > button[role=menuitem]");
   await browser("wait", "--fn", "document.querySelector('.song-row .song-row-favorite')?.getAttribute('aria-pressed') === 'true'");
   console.log("PASS mobile 375px: cover, title, right-side controls and favorite menu work");
+
+  await browser("click", ".song-row .song-row-mobile-cover");
+  for (const [width, height, trigger] of [[320, 568, ".mobile-mini-queue"], [844, 320, ".mobile-mini-queue"], [1440, 800, ".queue-toggle"]]) {
+    await browser("set", "viewport", String(width), String(height));
+    await browser("wait", "--fn", `document.querySelector('${trigger}').getClientRects().length > 0`);
+    await browser("focus", trigger);
+    await browser("press", "Enter");
+    await browser("wait", "--fn", "document.querySelector('dialog.queue-layer:modal')?.contains(document.activeElement)");
+    const { result: queue } = await browser("eval", `(() => {
+      const dialog = document.querySelector('dialog.queue-layer:modal');
+      document.querySelector('.skip-link').focus();
+      const focusStayedInQueue = dialog.contains(document.activeElement);
+      const close = dialog.querySelector('.queue-head button');
+      const last = dialog.querySelector('.queue-list button:last-child');
+      last.scrollIntoView({block:'nearest'});
+      const rect = last.getBoundingClientRect();
+      return { focusStayedInQueue, closeSize: Math.min(close.offsetWidth,close.offsetHeight), lastReachable: last.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)), animation: getComputedStyle(dialog.querySelector('.queue-panel')).animationName };
+    })()`);
+    assert.ok(queue.focusStayedInQueue && queue.closeSize >= 44 && queue.lastReachable && queue.animation === "none", `${width}×${height}: opening by keyboard must be immediate, contain focus and keep the final track reachable: ${JSON.stringify(queue)}`);
+    await browser("press", "Escape");
+    await browser("wait", "--fn", `!document.querySelector('dialog.queue-layer:modal') && document.activeElement.matches('${trigger}')`);
+  }
+  console.log("PASS queue focus containment, dismissal, and scrolling at phone, landscape and desktop sizes");
 } finally {
   await browser("close").catch(() => undefined);
   await new Promise(resolve => server.close(resolve));

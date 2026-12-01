@@ -1745,10 +1745,15 @@ nav button:active, .media-card:active, .cover-button:active { transform:scale(.9
 .card-album .plain-cover, .card-artist .plain-cover, .artist-album-card .plain-cover { contain:paint; transform:none !important; transition:none !important; }
 .card-album .card-play, .card-artist .card-play, .artist-album-card .card-play { background:color-mix(in srgb, var(--panel) 94%, #000); backdrop-filter:none; will-change:opacity, transform; }
 .artist-album-card:hover .card-play, .artist-album-card:focus-within .card-play { opacity:1; transform:translateY(0) scale(1); }
-.queue-layer { position:fixed; inset:0; z-index:999; pointer-events:none; }
-.queue-scrim { position:absolute; inset:0; min-width:0; min-height:0; background:rgba(0,0,0,.28); backdrop-filter:blur(2px); pointer-events:auto; }
-.queue-layer .queue-panel { pointer-events:auto; animation:queue-in .22s var(--ease); }
-.queue-head strong::after { content:' · up next'; color:var(--muted); font-size:12px; font-weight:500; margin-left:6px; }
+.queue-layer {
+  position:fixed; inset:0; width:100%; height:100%; max-width:none; max-height:none;
+  margin:0; padding:0; border:0; overflow:hidden; overscroll-behavior:contain;
+  background:transparent; color:inherit;
+}
+.queue-layer::backdrop { overflow:hidden; overscroll-behavior:contain; background:rgba(0,0,0,.44); }
+.queue-layer .queue-panel { grid-template-rows:auto minmax(0,1fr); }
+.queue-layer .queue-list { min-height:0; overscroll-behavior:contain; }
+.queue-layer .queue-head button { min-width:44px; min-height:44px; font-size:1.35em; line-height:1; }
 @keyframes queue-in { from { transform:translateY(14px) scale(.98); opacity:0; } to { transform:translateY(0) scale(1); opacity:1; } }
 
 .dlna-cast-layer { position:fixed; inset:0; z-index:1002; pointer-events:none; }
@@ -6336,17 +6341,7 @@ input[type=range].vslider::-moz-range-thumb { width:14px; height:14px; border-ra
 /* Mobile guard for v0.3.16 queue refinements: avoid cramped title/artist rows on very narrow screens. */
 
 
-/* v0.3.17: queue is a root overlay, isolated from the page content behind it. */
-.queue-layer-root {
-  z-index:9500;
-  pointer-events:auto;
-  isolation:isolate;
-}
-.queue-layer-root .queue-scrim {
-  background:rgba(0,0,0,.44);
-  backdrop-filter:blur(5px) saturate(.9);
-}
-.queue-layer-root .queue-panel {
+.queue-layer .queue-panel {
   z-index:1;
   background:var(--panel);
   border-color:color-mix(in srgb, var(--accent) 24%, var(--line));
@@ -6355,7 +6350,6 @@ input[type=range].vslider::-moz-range-thumb { width:14px; height:14px; border-ra
 
 
 /* Radio playback uses the queue drawer as a live station switcher. */
-.radio-queue-head strong::after { content:' · live stations'; color:var(--muted); font-size:12px; font-weight:500; margin-left:6px; }
 .radio-queue-list button.radio-queue-row { grid-template-columns:46px minmax(0,1fr) auto; }
 .radio-queue-logo { width:42px; height:42px; min-width:42px; display:grid; place-items:center; }
 .radio-queue-logo .mini-art { width:42px; height:42px; min-width:42px; min-height:42px; border-radius:14px; }
@@ -8351,7 +8345,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 
 /* Remove the persistent translucent backdrop on context-menu-style overlays when the OS
    already provides one. LazyCat / WKWebView already vibrates the host window — our
-   double-blur on `.queue-scrim`, `.eq-scrim`, `.modal-scrim` adds a "web modal" look on top
+   double-blur on `.eq-scrim`, `.modal-scrim` adds a "web modal" look on top
    of it. Keep the scrim color but drop the JS-side blur on platforms that already deliver it. */
 @supports (-webkit-backdrop-filter: blur(1px)) and (-apple-system: 1) {
   /* The :and(-apple-system: 1) is intentionally invalid; it keeps this block dead unless we

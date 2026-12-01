@@ -5813,13 +5813,14 @@ export default function App() {
         <div className="brand">
           <img src="/logo.png" alt={t("brand")} /> <span>{t("brand")}</span>
         </div>
-        <nav aria-label="Primary">
+        <nav aria-label={t("primaryNavigation")}>
           <span className="nav-section-label">{t("playback")}</span>
           {playbackNav.map((item) => (
             <button
               key={item.id}
               title={item.label}
               aria-label={item.label}
+              aria-current={activeNav(item.id) ? "page" : undefined}
               className={activeNav(item.id) ? "active" : ""}
               onClick={() => openNavigationView(item.id)}
             >
@@ -5834,6 +5835,7 @@ export default function App() {
               key={item.id}
               title={item.label}
               aria-label={item.label}
+              aria-current={activeNav(item.id) ? "page" : undefined}
               className={activeNav(item.id) ? "active" : ""}
               onClick={() => openNavigationView(item.id)}
             >
@@ -6959,18 +6961,15 @@ export default function App() {
         />
       </footer>
       {queueOpen && (
-        <div className="queue-layer queue-layer-root">
-          <button
-            className="queue-scrim"
-            aria-label={t("close")}
-            onClick={() => setQueueOpen(false)}
-          />
+        <PlaybackQueueDialog
+          titleId={queuePanelMode === "radio" ? "radio-queue-title" : "queue-panel-title"}
+          onClose={() => setQueueOpen(false)}
+        >
           {queuePanelMode === "radio" ? (
             <RadioQueuePanel
               stations={radioPanelStations}
               currentRadio={currentRadio}
               playing={playing}
-              modal
               t={t}
               onPlay={(station) => playRadio(station, radioPanelStations)}
               onClose={() => setQueueOpen(false)}
@@ -6979,13 +6978,12 @@ export default function App() {
             <QueuePanel
               queue={queue}
               current={current}
-              modal
               t={t}
               onPlay={(song) => void playSong(song, queue, { keepPlaybackSource: true })}
               onClose={() => setQueueOpen(false)}
             />
           )}
-        </div>
+        </PlaybackQueueDialog>
       )}
       {sleepTimerOpen ? (
         <SleepTimerDialog
@@ -7794,7 +7792,7 @@ function HomeView({
                 </button>
               ))
             ) : (
-              <div className="empty mini-empty">{t("noSongs")}</div>
+              <div className="empty mini-empty">{t(recentTab === "played" ? (recentAddedSongs.length ? "recentPlaysEmpty" : "historyEmpty") : "noSongs")}</div>
             )}
           </div>
         </section>
@@ -9929,7 +9927,7 @@ function FullLyrics({
     const previous = document.activeElement;
     lyricsCloseRef.current?.focus({ preventScroll: true });
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"]')) return;
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector('dialog:modal, [role="dialog"], [role="menu"]')) return;
       event.preventDefault();
       closeLyrics();
     };
@@ -10530,11 +10528,43 @@ function EmptyLibrary({
   );
 }
 
+function PlaybackQueueDialog({ titleId, onClose, children }: {
+  titleId: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const backdropPressed = useRef(false);
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    dialog.showModal();
+    dialog.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+    return () => dialog.close();
+  }, []);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="queue-layer"
+      aria-labelledby={titleId}
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onPointerDown={(event) => { backdropPressed.current = event.target === event.currentTarget; }}
+      onClick={(event) => {
+        if (backdropPressed.current && event.target === event.currentTarget) onClose();
+        backdropPressed.current = false;
+      }}
+    >
+      {children}
+    </dialog>
+  );
+}
+
 function RadioQueuePanel({
   stations,
   currentRadio,
   playing,
-  modal = false,
   t,
   onPlay,
   onClose,
@@ -10542,23 +10572,15 @@ function RadioQueuePanel({
   stations: RadioStation[];
   currentRadio: RadioStation | null;
   playing: boolean;
-  modal?: boolean;
   t: ReturnType<typeof createT>;
   onPlay: (station: RadioStation) => void;
   onClose: () => void;
 }) {
-  const dialogRef = useDialogLifecycle<HTMLDivElement>(onClose, modal);
   return (
-    <div
-      ref={modal ? dialogRef : undefined}
-      className="queue-panel radio-queue-panel"
-      role={modal ? "dialog" : undefined}
-      aria-modal={modal ? "true" : undefined}
-      aria-labelledby="radio-queue-title"
-    >
+    <div className="queue-panel radio-queue-panel">
       <div className="queue-head radio-queue-head">
         <strong id="radio-queue-title">{t("onlineRadio")}</strong>
-        <button type="button" data-autofocus aria-label={t("close")} onClick={onClose}>×</button>
+        <button type="button" aria-label={t("close")} onClick={onClose}>×</button>
       </div>
       <div className="queue-list radio-queue-list">
         {stations.map((station, index) => {
@@ -10592,30 +10614,21 @@ function RadioQueuePanel({
 function QueuePanel({
   queue,
   current,
-  modal = false,
   t,
   onPlay,
   onClose,
 }: {
   queue: Song[];
   current: Song | null;
-  modal?: boolean;
   t: ReturnType<typeof createT>;
   onPlay: (song: Song) => void;
   onClose: () => void;
 }) {
-  const dialogRef = useDialogLifecycle<HTMLDivElement>(onClose, modal);
   return (
-    <div
-      ref={modal ? dialogRef : undefined}
-      className="queue-panel"
-      role={modal ? "dialog" : undefined}
-      aria-modal={modal ? "true" : undefined}
-      aria-labelledby="queue-panel-title"
-    >
+    <div className="queue-panel">
       <div className="queue-head">
         <strong id="queue-panel-title">{t("queue")}</strong>
-        <button type="button" data-autofocus aria-label={t("close")} onClick={onClose}>×</button>
+        <button type="button" aria-label={t("close")} onClick={onClose}>×</button>
       </div>
       <div className="queue-list">
         {queue.map((song, index) => (

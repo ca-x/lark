@@ -634,6 +634,16 @@ func (msgs Messages) EmptyLibrary() string {
 	return Catalog.Format(msgs.locale, "emptyLibrary", nil)
 }
 
+// NoSearchResults says "No songs match your search."
+// in the language the app shows.
+func NoSearchResults() string { return In(i18n.Locale()).NoSearchResults() }
+
+// NoSearchResults says "No songs match your search."
+// in the language of msgs.
+func (msgs Messages) NoSearchResults() string {
+	return Catalog.Format(msgs.locale, "noSearchResults", nil)
+}
+
 // LoadingRecords says "Organizing records…"
 // in the language the app shows.
 func LoadingRecords() string { return In(i18n.Locale()).LoadingRecords() }

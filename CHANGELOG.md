@@ -5,6 +5,24 @@
 
 ---
 
+## 0.18.23 / Desktop 0.2.3 · 播放队列与桌面小窗
+
+2026-12-01
+
+- 网页播放队列打开时定位当前歌曲。手机横屏可滚到最后一首，按 Esc 或点关闭后，键盘焦点回到打开队列的按钮。
+- 首页区分没有播放历史与曲库为空。桌面网页的导航会向辅助技术标记当前页面。
+- 独立桌面版把队列、歌词和设置放在曲库旁边。900px 宽的小窗仍能操作曲库、收藏和音量，同一首歌只需一个键盘播放入口。
+- 桌面搜索按回车立即执行，并说明无匹配的情况。专辑或歌手的歌曲加载成功后才可全部播放，迟到的响应与加载失败都不会把上一页歌曲加入队列。
+
+### English
+
+- The web queue opens at the current track. Scroll to the last song in phone landscape, and close with Escape or the close button to return keyboard focus to the queue trigger.
+- Home distinguishes an empty listening history from an empty library. Desktop web navigation announces the current page to assistive technology.
+- The desktop app places the queue, lyrics and settings beside the library. At 900px, library actions, favorites and volume stay available. Each track has one keyboard playback target.
+- Press Enter to search immediately on desktop. The app shows when no songs match and enables Play all only after loading the selected album or artist. Late responses and failed loads cannot queue tracks from the previous page.
+
+---
+
 ## 0.18.22 / Desktop 0.2.2 · 曲库搜索与歌曲操作
 
 2026-11-29

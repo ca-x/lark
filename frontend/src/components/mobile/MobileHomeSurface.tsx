@@ -110,7 +110,7 @@ export function MobileHomeSurface({
             <ListeningCover src={coverUrl(song)} /><span><strong>{song.title}</strong><small>{song.artist} · {song.album}</small></span>
             {current?.id === song.id && playing ? <Waveform /> : <Play />}
           </button>
-        )) : <p className="listening-empty-inline">{t("mobileNoRecentPlays")}</p>}
+        )) : <p className="listening-empty-inline">{t(recentTab === "played" ? (recentAddedSongs.length ? "recentPlaysEmpty" : "historyEmpty") : "noSongs")}</p>}
       </div>
     </section> : null}
 
